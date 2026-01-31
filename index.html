@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Juego de la Vida Conway</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: 'Segoe UI', sans-serif;
+    background: #f5f5f5;
+  }
+  #gameCanvas {
+    display: block;
+    background: white;
+    cursor: grab;
+  }
+  #ui {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    background: rgba(50,50,50,0.85);
+    padding: 10px;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+  }
+  #ui button {
+    padding: 6px 12px;
+    border: none;
+    border-radius: 5px;
+    background: #fff;
+    color: #333;
+    cursor: pointer;
+    font-weight: bold;
+    transition: 0.2s;
+  }
+  #ui button:hover {
+    background: #ddd;
+  }
+  #ui label {
+    color: white;
+    font-size: 14px;
+  }
+  #ui input[type=number] {
+    width: 100%;
+    border-radius: 5px;
+    border: none;
+    padding: 4px;
+    font-size: 14px;
+  }
+  #infoBox {
+    position: absolute;
+    top: 10px;
+    right: 150px;
+    width: 320px;
+    max-height: 400px;
+    overflow-y: auto;
+    background: rgba(255,255,255,0.95);
+    border-radius: 10px;
+    padding: 15px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    display: none;
+    font-size: 14px;
+    color: #333;
+  }
+  #infoBox h2 {
+    margin-top:0;
+    color: #222;
+    font-size: 18px;
+  }
+  #infoBox h3 {
+    margin-bottom: 5px;
+    margin-top: 10px;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui">
+  <button id="startStop">Iniciar</button>
+  <button id="clear">Limpiar</button>
+  <label>Velocidad (ms por paso):</label>
+  <input type="number" id="speedInput" value="200" min="1" max="2000">
+  <button id="infoBtn">Info</button>
+</div>
+
+<div id="infoBox">
+  <h2>Juego de la Vida de Conway</h2>
+  <p>Creado por <strong>John Conway</strong> en 1970. Es un autómata celular que simula vida en una cuadrícula infinita.</p>
+  <h3>Reglas:</h3>
+  <ul>
+    <li>Célula viva con menos de 2 vecinos muere (soledad).</li>
+    <li>Célula viva con 2 o 3 vecinos sigue viva.</li>
+    <li>Célula viva con más de 3 vecinos muere (sobrepoblación).</li>
+    <li>Célula muerta con exactamente 3 vecinos nace.</li>
+  </ul>
+  <h3>Instrucciones:</h3>
+  <ul>
+    <li>Clic izquierdo: colocar/eliminar vecinos.</li>
+    <li>Rueda del ratón: zoom in/out.</li>
+    <li>Shift + clic izquierdo: mover vista más rápido.</li>
+  </ul>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let width = window.innerWidth;
+let height = window.innerHeight;
+canvas.width = width;
+canvas.height = height;
+
+let running = false;
+let interval;
+let speed = 200;
+let cells = new Set();
+
+let offsetX = width/2, offsetY = height/2;
+let cellSize = 20;
+let isDragging = false;
+let dragStart = {x:0, y:0};
+let offsetStart = {x:0, y:0};
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  const startX = offsetX % cellSize;
+  const startY = offsetY % cellSize;
+  const cols = Math.ceil(canvas.width / cellSize) + 1;
+  const rows = Math.ceil(canvas.height / cellSize) + 1;
+
+  ctx.strokeStyle = '#ccc';
+  ctx.lineWidth = 1;
+  for(let x=0;x<=cols;x++){
+    ctx.beginPath();
+    ctx.moveTo(startX + x*cellSize,0);
+    ctx.lineTo(startX + x*cellSize,canvas.height);
+    ctx.stroke();
+  }
+  for(let y=0;y<=rows;y++){
+    ctx.beginPath();
+    ctx.moveTo(0,startY + y*cellSize);
+    ctx.lineTo(canvas.width,startY + y*cellSize);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#333';
+  cells.forEach(item=>{
+    const [y,x]=item.split(',').map(Number);
+    const screenX = x*cellSize + offsetX;
+    const screenY = y*cellSize + offsetY;
+    ctx.fillRect(screenX,screenY,cellSize,cellSize);
+  });
+}
+
+function getCellFromMouse(e){
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - rect.left - offsetX)/cellSize);
+  const y = Math.floor((e.clientY - rect.top - offsetY)/cellSize);
+  return [y,x];
+}
+
+function countNeighbors(y,x){
+  let count=0;
+  for(let i=-1;i<=1;i++){
+    for(let j=-1;j<=1;j++){
+      if(i===0 && j===0) continue;
+      if(cells.has(`${y+i},${x+j}`)) count++;
+    }
+  }
+  return count;
+}
+
+function update(){
+  const newCells = new Set();
+  const candidates = new Set();
+  cells.forEach(item=>{
+    const [y,x] = item.split(',').map(Number);
+    candidates.add(item);
+    for(let i=-1;i<=1;i++){
+      for(let j=-1;j<=1;j++){
+        candidates.add(`${y+i},${x+j}`);
+      }
+    }
+  });
+  candidates.forEach(item=>{
+    const [y,x] = item.split(',').map(Number);
+    const neighbors = countNeighbors(y,x);
+    if(cells.has(item)){
+      if(neighbors===2 || neighbors===3) newCells.add(item);
+    }else{
+      if(neighbors===3) newCells.add(item);
+    }
+  });
+  cells=newCells;
+  draw();
+}
+
+// mouse
+canvas.addEventListener('mousedown', e=>{
+  isDragging=true;
+  dragStart.x=e.clientX;
+  dragStart.y=e.clientY;
+  offsetStart.x=offsetX;
+  offsetStart.y=offsetY;
+
+  if(e.button===0 && !e.shiftKey){
+    const [y,x]=getCellFromMouse(e);
+    const key=`${y},${x}`;
+    if(cells.has(key)) cells.delete(key);
+    else cells.add(key);
+    draw();
+  }
+});
+canvas.addEventListener('mouseup', e=>{isDragging=false;});
+canvas.addEventListener('mousemove', e=>{
+  if(!isDragging) return;
+  if(e.buttons===1 && e.shiftKey){
+    offsetX = offsetStart.x + (e.clientX - dragStart.x);
+    offsetY = offsetStart.y + (e.clientY - dragStart.y);
+    draw();
+  }else if(e.buttons===1){
+    const [y,x]=getCellFromMouse(e);
+    const key=`${y},${x}`;
+    cells.add(key);
+    draw();
+  }
+});
+
+// zoom suave
+canvas.addEventListener('wheel', e=>{
+  e.preventDefault();
+  const oldSize = cellSize;
+  const factor = e.deltaY < 0 ? 1.05 : 0.95; // zoom in/out suave
+  cellSize *= factor;
+  cellSize = Math.max(Math.min(cellSize,1000),0.1);
+
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  offsetX = mx - ((mx - offsetX)*cellSize/oldSize);
+  offsetY = my - ((my - offsetY)*cellSize/oldSize);
+  draw();
+},{passive:false});
+
+// botones
+document.getElementById('startStop').addEventListener('click', ()=>{
+  running = !running;
+  if(running){
+    interval=setInterval(update,speed);
+    document.getElementById('startStop').innerText='Pausar';
+  }else{
+    clearInterval(interval);
+    document.getElementById('startStop').innerText='Iniciar';
+  }
+});
+document.getElementById('clear').addEventListener('click', ()=>{
+  cells.clear();
+  draw();
+});
+
+// info
+const infoBtn = document.getElementById('infoBtn');
+const infoBox = document.getElementById('infoBox');
+infoBtn.addEventListener('click', ()=>{
+  infoBox.style.display = infoBox.style.display==='none'?'block':'none';
+});
+
+// editor de tiempo
+const speedInput = document.getElementById('speedInput');
+speedInput.addEventListener('change', ()=>{
+  let val = parseInt(speedInput.value);
+  if(isNaN(val) || val < 10) val = 10;
+  if(val > 2000) val = 2000;
+  speed = val;
+  speedInput.value = val;
+  if(running){
+    clearInterval(interval);
+    interval=setInterval(update,speed);
+  }
+});
+
+window.addEventListener('resize', ()=>{
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  draw();
+});
+
+draw();
+</script>
+
+</body>
+</html>
