@@ -85,6 +85,13 @@
 <div id="ui">
   <button id="startStop">Iniciar</button>
   <button id="clear">Limpiar</button>
+
+  <!-- === AÑADIDO === -->
+  <button id="exportBtn">Exportar</button>
+  <button id="importBtn">Importar</button>
+  <input type="file" id="fileInput" accept=".json" style="display:none">
+  <!-- ================= -->
+
   <label>Velocidad (ms por paso):</label>
   <input type="number" id="speedInput" value="200" min="1" max="2000">
   <button id="infoBtn">Info</button>
@@ -218,7 +225,7 @@ canvas.addEventListener('mousedown', e=>{
     draw();
   }
 });
-canvas.addEventListener('mouseup', e=>{isDragging=false;});
+canvas.addEventListener('mouseup', ()=>{isDragging=false;});
 canvas.addEventListener('mousemove', e=>{
   if(!isDragging) return;
   if(e.buttons===1 && e.shiftKey){
@@ -227,17 +234,16 @@ canvas.addEventListener('mousemove', e=>{
     draw();
   }else if(e.buttons===1){
     const [y,x]=getCellFromMouse(e);
-    const key=`${y},${x}`;
-    cells.add(key);
+    cells.add(`${y},${x}`);
     draw();
   }
 });
 
-// zoom suave
+// zoom
 canvas.addEventListener('wheel', e=>{
   e.preventDefault();
   const oldSize = cellSize;
-  const factor = e.deltaY < 0 ? 1.05 : 0.95; // zoom in/out suave
+  const factor = e.deltaY < 0 ? 1.05 : 0.95;
   cellSize *= factor;
   cellSize = Math.max(Math.min(cellSize,1000),0.1);
 
@@ -254,10 +260,10 @@ document.getElementById('startStop').addEventListener('click', ()=>{
   running = !running;
   if(running){
     interval=setInterval(update,speed);
-    document.getElementById('startStop').innerText='Pausar';
+    startStop.innerText='Pausar';
   }else{
     clearInterval(interval);
-    document.getElementById('startStop').innerText='Iniciar';
+    startStop.innerText='Iniciar';
   }
 });
 document.getElementById('clear').addEventListener('click', ()=>{
@@ -266,25 +272,67 @@ document.getElementById('clear').addEventListener('click', ()=>{
 });
 
 // info
-const infoBtn = document.getElementById('infoBtn');
-const infoBox = document.getElementById('infoBox');
 infoBtn.addEventListener('click', ()=>{
   infoBox.style.display = infoBox.style.display==='none'?'block':'none';
 });
 
-// editor de tiempo
-const speedInput = document.getElementById('speedInput');
+// velocidad
 speedInput.addEventListener('change', ()=>{
-  let val = parseInt(speedInput.value);
-  if(isNaN(val) || val < 10) val = 10;
-  if(val > 2000) val = 2000;
-  speed = val;
-  speedInput.value = val;
+  speed = Math.max(10,Math.min(2000,parseInt(speedInput.value)));
+  speedInput.value = speed;
   if(running){
     clearInterval(interval);
     interval=setInterval(update,speed);
   }
 });
+
+/* === EXPORTAR / IMPORTAR === */
+exportBtn.addEventListener('click', ()=>{
+  const data = {
+    cells: [...cells],
+    offsetX,
+    offsetY,
+    cellSize,
+    speed,
+    running
+  };
+  const blob = new Blob([JSON.stringify(data)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'vida.json';
+  a.click();
+});
+
+importBtn.addEventListener('click', ()=>{
+  fileInput.click();
+});
+
+fileInput.addEventListener('change', e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    const data = JSON.parse(reader.result);
+    cells = new Set(data.cells);
+    offsetX = data.offsetX;
+    offsetY = data.offsetY;
+    cellSize = data.cellSize;
+    speed = data.speed;
+    speedInput.value = speed;
+
+    clearInterval(interval);
+    running = data.running;
+    if(running){
+      interval=setInterval(update,speed);
+      startStop.innerText='Pausar';
+    }else{
+      startStop.innerText='Iniciar';
+    }
+    draw();
+  };
+  reader.readAsText(file);
+});
+/* =========================== */
 
 window.addEventListener('resize', ()=>{
   canvas.width = window.innerWidth;
